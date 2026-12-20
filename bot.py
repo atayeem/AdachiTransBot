@@ -1,4 +1,3 @@
-
 import os
 
 import aiohttp
@@ -15,12 +14,21 @@ GOOGLE_TRANSLATE_URL = (
     "https://translation.googleapis.com/language/translate/v2"
 )
 
-# Source channel -> target language
-CHANNELS = {
-    "en": "ru",
-    "ru": "en",
-}
+# guild ID -> source channel ID -> (destination channel ID, target language)
 
+SERVER_CHANNELS = {
+    # Server 1: English <-> Russian
+    1583655801682272348: {
+        1583655803569578147: (1583655933316432002, "ru"),
+        1583655933316432002: (1583655803569578147, "en"),
+    },
+
+    # Server 2: English <-> Japanese
+    1424435980517117985: {
+        1424435982119338009: (1502827816218132655, "ja"),
+        1502827816218132655: (1424435982119338009, "en"),
+    },
+}
 
 class TranslationBot(commands.Bot):
     async def setup_hook(self):
@@ -95,34 +103,35 @@ async def on_ready():
 
 @bot.event
 async def on_message(message):
-    # Ignore bots and DMs
     if message.author.bot or not message.guild:
         return
 
-    source = message.channel.name
+    # Find this server's translation configuration
+    server = SERVER_CHANNELS.get(message.guild.id)
 
-    if source not in CHANNELS:
+    if server is None:
         return
 
-    # Find the corresponding channel
-    target_channel_name = CHANNELS[source]
+    # Find this channel's translation destination
+    route = server.get(message.channel.id)
 
-    destination = discord.utils.get(
-        message.guild.text_channels,
-        name=target_channel_name,
-    )
+    if route is None:
+        return
+
+    destination_id, target_language = route
+
+    destination = message.guild.get_channel(destination_id)
 
     if destination is None:
         return
 
-    # Ignore empty messages
     if not message.content.strip():
         return
 
     try:
         translated = await translate(
             message.content,
-            target_channel_name,
+            target_language,
         )
 
         await send_translation(
@@ -135,7 +144,7 @@ async def on_message(message):
         print(f"Google API error: {e.status} {e.message}")
 
     except Exception as e:
-        print(f"Error translating message: {e}")
+        print(f"Translation error: {e}")
 
 
 bot.run(DISCORD_TOKEN)
